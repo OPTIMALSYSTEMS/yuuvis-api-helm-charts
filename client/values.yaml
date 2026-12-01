@@ -209,7 +209,7 @@ yuuvis:
         #  cpu: 
     tenantmanagement:
       enabled: true
-      dockerImage: yuuvis/tenant-management:1.18.10
+      dockerImage: yuuvis/tenant-management:1.18.11
       profiles: prod,oauth2
       instances: 1
       pdb:
