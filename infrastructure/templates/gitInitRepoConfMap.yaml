@@ -36,9 +36,12 @@ data:
        echo "$body"
     fi
     
-    if [[ "$http_code" -ge 400 ]]; then
+    # the job runs on every install/upgrade (helm hook), so an existing user is fine
+    if echo "$body" | grep -qi "already exist"; then
+      echo "User already exists (HTTP $http_code), skipping"
+    elif [[ "$http_code" -ge 400 ]]; then
       echo "User creation failed with HTTP code $http_code"
-      return 1
+      exit 1
     else
       echo "User creation successful (HTTP $http_code)"
     fi
@@ -62,9 +65,12 @@ data:
        echo "$body"
     fi
 
-    if [[ "$http_code" -ge 400 ]]; then
+    # an existing repository is fine as well
+    if [ "$http_code" = "409" ] || echo "$body" | grep -qi "already exist"; then
+      echo "Repository already exists (HTTP $http_code), skipping"
+    elif [[ "$http_code" -ge 400 ]]; then
       echo "Repository creation failed with HTTP code $http_code"
-      return 1
+      exit 1
     else
       echo "Repository creation successful (HTTP $http_code)"
     fi

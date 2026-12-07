@@ -17,8 +17,25 @@ rules:
   - ""
   resources:
   - secrets
+  verbs:
+  - create
+# get/patch only on the two secrets managed by the job, not on all secrets in the cluster
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  resourceNames:
+  - keycloak-selfsigned-tls-secret
+  - keycloak-selfsigned-cert-secret
+  verbs:
+  - get
+  - patch
+- apiGroups:
+  - ""
+  resources:
   - namespaces
   verbs:
+  - get
   - create
 ---
 apiVersion: rbac.authorization.k8s.io/v1

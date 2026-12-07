@@ -196,6 +196,10 @@ rabbitmq:
 gitea:
   enabled: true
   fullnameOverride: gitea
+  # gitea uses sqlite and a level queue on a single volume: two pods cannot run at
+  # the same time, so stop the old pod before starting the new one on upgrades
+  strategy:
+    type: Recreate
   gitea:
     admin:
       username: gitea_admin
