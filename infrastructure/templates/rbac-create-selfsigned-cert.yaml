@@ -7,47 +7,70 @@ metadata:
   name: create-selfsigned-cert
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
+kind: Role
 metadata:
   labels:
     app: create-keycloak-cert
   name: create-selfsigned-cert
 rules:
-- apiGroups:
-  - ""
-  resources:
-  - secrets
-  verbs:
-  - create
-# get/patch only on the two secrets managed by the job, not on all secrets in the cluster
+# no "create": the secrets are created by the chart (keycloak-selfsigned-secrets.yaml)
 - apiGroups:
   - ""
   resources:
   - secrets
   resourceNames:
   - keycloak-selfsigned-tls-secret
-  - keycloak-selfsigned-cert-secret
   verbs:
   - get
   - patch
-- apiGroups:
-  - ""
-  resources:
-  - namespaces
-  verbs:
-  - get
-  - create
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
+kind: RoleBinding
 metadata:
+  labels:
+    app: create-keycloak-cert
   name: create-selfsigned-cert
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
+  kind: Role
   name: create-selfsigned-cert
 subjects:
 - kind: ServiceAccount
   name: create-selfsigned-cert
-  namespace: {{.Values.yuuvis.namespaces.infrastructure}}
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app: create-keycloak-cert
+  name: create-selfsigned-cert-copy
+  namespace: {{ .Values.yuuvis.namespaces.yuuvis }}
+rules:
+# no "create": the secrets are created by the chart (keycloak-selfsigned-secrets.yaml)
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  resourceNames:
+  - keycloak-selfsigned-cert-secret
+  verbs:
+  - get
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  labels:
+    app: create-keycloak-cert
+  name: create-selfsigned-cert-copy
+  namespace: {{ .Values.yuuvis.namespaces.yuuvis }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: create-selfsigned-cert-copy
+subjects:
+- kind: ServiceAccount
+  name: create-selfsigned-cert
+  namespace: {{ .Release.Namespace }}
 {{- end}}
