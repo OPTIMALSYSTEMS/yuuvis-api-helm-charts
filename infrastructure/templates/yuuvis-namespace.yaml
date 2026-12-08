@@ -1,0 +1,16 @@
+{{- if .Values.keycloak.createselfsignedcert }}
+{{- $ns := .Values.yuuvis.namespaces.yuuvis }}
+{{- /*
+  The keycloak-create-selfsigned-cert job writes a secret into the yuuvis namespace and needs a Role there,
+  so the namespace must exist at install time. It is created only if missing and never deleted by helm
+  (resource-policy keep), because a yuuvis installation may live in it.
+*/}}
+{{- if and (ne $ns .Release.Namespace) (not (lookup "v1" "Namespace" "" $ns)) }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  annotations:
+    helm.sh/resource-policy: keep
+{{- end }}
+{{- end }}

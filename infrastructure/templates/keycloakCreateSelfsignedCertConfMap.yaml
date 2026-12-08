@@ -2,24 +2,92 @@
 apiVersion: v1
 data:
   keycloakCreateSelfsignedCert.bash: |-
+    # idempotent: safe to run on reinstall and repairs mismatching secrets left over from earlier runs.    # keycloak-selfsigned-tls-secret (served by keycloak) is the source of truth
+    # keycloak-selfsigned-cert-secret in the yuuvis namespace is a copy of its certificate.
+    set -euo pipefail
+
+    TLS_SECRET=keycloak-selfsigned-tls-secret
+    CERT_SECRET=keycloak-selfsigned-cert-secret
+    YUUVIS_NS={{.Values.yuuvis.namespaces.yuuvis}}
+    HOST=keycloak-https.{{.Release.Namespace}}
+
+    fingerprint() {
+      openssl x509 -noout -fingerprint -sha256 -in "$1" 2>/dev/null || true
+    }
+
+    # both secrets are created (empty) by the chart, the job may only read and patch them
+    require_secret() {
+      if ! kubectl get secret "$1" -n "$2" >/dev/null; then
+        echo "ERROR: secret $1 in namespace $2 does not exist or is not readable."
+        echo "ERROR: it is created by the infrastructure helm chart, run 'helm upgrade' for this release to recreate it."
+        exit 1
+      fi
+    }
+    require_secret "$TLS_SECRET" "{{.Release.Namespace}}"
+    require_secret "$CERT_SECRET" "$YUUVIS_NS"
+
+    # the secrets are written with server-side apply, which (unlike client-side "kubectl apply") does not keep a
+    # copy of the data, including the private key, in the last-applied-configuration annotation.
+    # remove that annotation if an older version of this job left it behind.
+    for s in "$TLS_SECRET {{.Release.Namespace}}" "$CERT_SECRET $YUUVIS_NS"; do
+      set -- $s
+      kubectl annotate secret "$1" -n "$2" kubectl.kubernetes.io/last-applied-configuration- >/dev/null \
+        || echo "WARNING: could not remove last-applied-configuration annotation from $1 in namespace $2"
+    done
+
+    # writes keycloak.crt to the existing cert secret in the yuuvis namespace.
+    # the namespace is created by the chart (yuuvis-namespace.yaml), the job has no namespace permissions.
+    write_cert_secret() {
+      echo "k8s write $CERT_SECRET in namespace $YUUVIS_NS"
+      kubectl create secret generic "$CERT_SECRET" --from-file keycloak.crt -n "$YUUVIS_NS" --dry-run=client -o yaml | kubectl apply --server-side --field-manager=keycloak-create-selfsigned-cert --force-conflicts -f -
+    }
+
+    if kubectl get secret "$TLS_SECRET" -o jsonpath='{.data.tls\.crt}' > tls.crt.b64 2>/dev/null && [ -s tls.crt.b64 ]; then
+      base64 -d tls.crt.b64 > keycloak.crt 2>/dev/null || true
+      TLS_FP=$(fingerprint keycloak.crt)
+
+      if [ -z "$TLS_FP" ]; then
+        # an unreadable certificate is treated like a missing one: generate a new one below
+        echo "WARNING: $TLS_SECRET does not contain a valid certificate"
+      else
+        CERT_FP=""
+        if kubectl get secret "$CERT_SECRET" -n "$YUUVIS_NS" -o jsonpath='{.data.keycloak\.crt}' > cert.crt.b64 2>/dev/null && [ -s cert.crt.b64 ]; then
+          base64 -d cert.crt.b64 > existing.crt 2>/dev/null || true
+          CERT_FP=$(fingerprint existing.crt)
+        fi
+
+        if [ "$TLS_FP" = "$CERT_FP" ]; then
+          echo "$TLS_SECRET and $CERT_SECRET exist and contain the same certificate, nothing to do"
+          exit 0
+        fi
+
+        echo "WARNING: $CERT_SECRET is missing or does not match $TLS_SECRET, syncing it from $TLS_SECRET"
+        echo "WARNING: running pods that mount $CERT_SECRET may need a restart"
+        write_cert_secret
+        exit 0
+      fi
+    else
+      echo "$TLS_SECRET is empty"
+    fi
+
+    echo "generating a new self-signed certificate"
+
     echo "keytool -genkey"
-    keytool -genkey -alias keycloak-https.{{.Release.Namespace}} -keyalg RSA -keystore keycloak.jks -validity 36500 -storepass optimal1! -dname "CN=keycloak-https.{{.Release.Namespace}}, OU=yuuvis, O=yuuvis, L=Berlin, ST=Berlin, C=de" -keypass optimal1!
+    keytool -genkey -alias "$HOST" -keyalg RSA -keystore keycloak.jks -validity 36500 -storepass optimal1! -dname "CN=$HOST, OU=yuuvis, O=yuuvis, L=Berlin, ST=Berlin, C=de" -ext "SAN=dns:$HOST,dns:$HOST.svc,dns:$HOST.svc.cluster.local" -keypass optimal1!
 
     echo "keytool convert pkcs"
-    keytool -importkeystore -srckeystore keycloak.jks -destkeystore keycloak.p12 -deststoretype PKCS12 -storepass "optimal1!" -srcstorepass "optimal1!" 
+    keytool -importkeystore -srckeystore keycloak.jks -destkeystore keycloak.p12 -deststoretype PKCS12 -storepass "optimal1!" -srcstorepass "optimal1!"
 
     echo "openssl extract key crt"
     openssl pkcs12 -in keycloak.p12 -nokeys -out keycloak.crt -password pass:optimal1!
     openssl pkcs12 -in keycloak.p12 -nocerts -nodes -out keycloak.key -password pass:optimal1!
 
-    echo "k8s create keycloak-selfsigned-tls-secret"
-    kubectl create secret tls keycloak-selfsigned-tls-secret --key keycloak.key --cert keycloak.crt
+    # tls secret is written first: if the job fails afterwards, the next attempt syncs the cert secret from it
+    echo "k8s write $TLS_SECRET"
+    kubectl create secret tls "$TLS_SECRET" --key keycloak.key --cert keycloak.crt --dry-run=client -o yaml | kubectl apply --server-side --field-manager=keycloak-create-selfsigned-cert --force-conflicts -f -
 
-    echo "k8s create namespace {{.Values.yuuvis.namespaces.yuuvis}}"
-    kubectl create namespace {{.Values.yuuvis.namespaces.yuuvis}}
-    
-    echo "k8s create keycloak-selfsigned-cert-secret in namespace {{.Values.yuuvis.namespaces.yuuvis}}"
-    kubectl create secret generic keycloak-selfsigned-cert-secret --from-file keycloak.crt -n {{.Values.yuuvis.namespaces.yuuvis}}
+    write_cert_secret
+    echo "new certificate written; if keycloak or pods mounting $CERT_SECRET were already running, they may need a restart"
 kind: ConfigMap
 metadata:
   name: keycloakcreateselfsignedcert

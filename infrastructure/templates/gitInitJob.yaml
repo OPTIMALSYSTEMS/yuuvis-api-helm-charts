@@ -5,6 +5,11 @@ metadata:
   name: gitea-init
   labels:
     app: giteainit
+  annotations:
+    # run as a hook so the Job is recreated on every install/upgrade
+    # (a Job's pod template is immutable, so patching it would fail)
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation
 spec:
   template:
     spec:
