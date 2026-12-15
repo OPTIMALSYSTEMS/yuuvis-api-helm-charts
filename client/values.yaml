@@ -182,7 +182,7 @@ yuuvis:
       podAntiAffinity: {}
     sothook:
       enabled: true
-      dockerImage: yuuvis/sandbox/sothook:4.21.3
+      dockerImage: yuuvis/sandbox/sothook:4.21.4
       instances: 1
       pdb:
         # pdb requires instances > 1 and minAvailable < instances,
