@@ -137,7 +137,7 @@ yuuvis:
       - endpoints: /api/swagger-ui.html/**,/api/**/springfox-swagger-ui/**,/api/**/swagger-resources/**,/api/**/v2/api-docs/**
       - endpoints: /api/swagger-ui/**,/api/swagger/v3/api-docs/**
     ### Webclient
-      - endpoints: /search/**,/viewer/**,/architect/**
+      - endpoints: /viewer/**,/architect/**
       - endpoints: /client/**
         expose: true
       - endpoints: /clients/**
