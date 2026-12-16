@@ -172,7 +172,7 @@ yuuvis:
   client:
     apiweb:
       enabled: true
-      dockerImage: yuuvis/api-web:1.28.8
+      dockerImage: yuuvis/api-web:1.28.11
       profiles: prod,kubernetes,redis
       instances: 1
       pdb:
@@ -245,7 +245,7 @@ yuuvis:
           password: changeme
     clients:
       enabled: true
-      initContainerImage: yuuvis/sam:2026.3.8
+      initContainerImage: yuuvis/sam:2026.3.9
       dockerImage: yuuvis/clients:3.14.1
       instances: 1
       pdb:
